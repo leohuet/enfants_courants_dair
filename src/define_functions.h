@@ -218,6 +218,76 @@ void sendDebug(String address, float value){
   msg.empty();
 }
 
+void sendData(uint8_t index, float value){
+  IPAddress outIP;
+  outIP.fromString(baseSendIP);
+  String address = baseOscParams[index].address;
+  bool toSend = baseOscParams[index].send;
+  if(espUiOn){
+    outIP.fromString(ipAddressSend->getString());
+    address = oscParams[index].address->getString();
+    toSend = oscParams[index].send->getBool();
+    madPortValue = madPort->getInt();
+    maxPortValue = maxPort->getInt();
+  }
+  if(!toSend){ return;}
+  OSCMessage msg(address.c_str());
+  msg.add(value);
+  if(onEthernetBool){
+    ethUdp.beginPacket(outIP, madPortValue);
+    msg.send(ethUdp);
+    ethUdp.endPacket();
+    ethUdp.beginPacket(outIP, maxPortValue);
+    msg.send(ethUdp);
+    ethUdp.endPacket();
+    msg.empty();
+  }
+  else{
+    wifiUdp.beginPacket(outIP, madPortValue);
+    msg.send(wifiUdp);
+    wifiUdp.endPacket();
+    wifiUdp.beginPacket(outIP, maxPortValue);
+    msg.send(wifiUdp);
+    wifiUdp.endPacket();
+    msg.empty();
+  }
+  delay(5);
+}
+
+// ====== test OSC send function ======
+void testSend(uint8_t index){
+  IPAddress outIP;
+  outIP.fromString(baseSendIP);
+  String address = baseOscParams[index].address;
+  float test = 0.5;
+  if(espUiOn){
+    outIP.fromString(ipAddressSend->getString());
+    address = oscParams[index].address->getString();
+    madPortValue = madPort->getInt();
+    maxPortValue = maxPort->getInt();
+  }
+  OSCMessage msg(address.c_str());
+  msg.add(test);
+  if(onEthernetBool){
+    ethUdp.beginPacket(outIP, madPortValue);
+    msg.send(ethUdp);
+    ethUdp.endPacket();
+    ethUdp.beginPacket(outIP, maxPortValue);
+    msg.send(ethUdp);
+    ethUdp.endPacket();
+    msg.empty();
+  }
+  else{
+    wifiUdp.beginPacket(outIP, madPortValue);
+    msg.send(wifiUdp);
+    wifiUdp.endPacket();
+    wifiUdp.beginPacket(outIP, maxPortValue);
+    msg.send(wifiUdp);
+    wifiUdp.endPacket();
+    msg.empty();
+  }
+}
+
 bool checkTemperature(){
   sensors.requestTemperatures();
   delay(1000);
@@ -226,22 +296,14 @@ bool checkTemperature(){
 
   if(tempC < 2.0 || tempC > 45.0) tempState = LOW;
   else if(tempC > 4.0 && tempC < 40.0) tempState = HIGH;
-  digitalWrite(CHARGER_CONTROL, tempState);
+  digitalWrite(CHARGER_CONTROL, !tempState);
   if(debug->getBool()) sendDebug("/temperature", tempC);
   return !tempState;
 }
 
 void goDeepSleep(){
   WiFi.mode(WIFI_OFF);
-  if(tempControl->getBool()){
-    chargerCutByTemp = checkTemperature();
-  }
-  else{
-    digitalWrite(CHARGER_CONTROL, HIGH);
-    chargerCutByTemp = false;
-  }
-  if(chargerCutByTemp) digitalWrite(CHARGER_CONTROL, LOW);
-  else digitalWrite(CHARGER_CONTROL, HIGH);
+  digitalWrite(CHARGER_CONTROL, LOW);
   gpio_hold_en((gpio_num_t)CHARGER_CONTROL);
   gpio_deep_sleep_hold_en();
   esp_sleep_enable_timer_wakeup(SLEEP_TIME * uS_TO_S_FACTOR);
@@ -321,7 +383,7 @@ void vbusWatcherTask(void *pvParameters){
     }
 
     if (toWakeup && chargerCutByTemp) {
-      digitalWrite(CHARGER_CONTROL, HIGH);   // enable briefly just to sense VBUS
+      digitalWrite(CHARGER_CONTROL, LOW);   // enable briefly just to sense VBUS
       delay(100);
     }
     firstTimeCharge = !toWakeup;
@@ -332,12 +394,13 @@ void vbusWatcherTask(void *pvParameters){
         chargerCutByTemp = checkTemperature();
       }
       else{
-        digitalWrite(CHARGER_CONTROL, HIGH);
+        digitalWrite(CHARGER_CONTROL, LOW);
         chargerCutByTemp = false;
       }
       pixels.clear();
       pixels.show();
       digitalWrite(LED_BUILTIN, HIGH);
+      sendData(0, 0.0);
       Serial.flush();
       WiFi.mode(WIFI_OFF);
       if(onEthernetBool){
@@ -378,7 +441,7 @@ void vbusWatcherTask(void *pvParameters){
       // USB just got unplugged, restart
       toWakeup = false;
       chargerCutByTemp = false;
-      digitalWrite(CHARGER_CONTROL, HIGH);
+      digitalWrite(CHARGER_CONTROL, LOW);
       rtc_gpio_deinit(VBUS_SENSE_PIN);  
       digitalWrite(LED_R_PIN, LOW);
       digitalWrite(LED_G_PIN, LOW);
@@ -409,76 +472,5 @@ void vbusWatcherTask(void *pvParameters){
       }
     }
     vTaskDelay(pdMS_TO_TICKS(V_TASK_WAIT*1000));
-  }
-}
-
-
-void sendData(uint8_t index, float value){
-  IPAddress outIP;
-  outIP.fromString(baseSendIP);
-  String address = baseOscParams[index].address;
-  bool toSend = baseOscParams[index].send;
-  if(espUiOn){
-    outIP.fromString(ipAddressSend->getString());
-    address = oscParams[index].address->getString();
-    toSend = oscParams[index].send->getBool();
-    madPortValue = madPort->getInt();
-    maxPortValue = maxPort->getInt();
-  }
-  if(!toSend){ return;}
-  OSCMessage msg(address.c_str());
-  msg.add(value);
-  if(onEthernetBool){
-    ethUdp.beginPacket(outIP, madPortValue);
-    msg.send(ethUdp);
-    ethUdp.endPacket();
-    ethUdp.beginPacket(outIP, maxPortValue);
-    msg.send(ethUdp);
-    ethUdp.endPacket();
-    msg.empty();
-  }
-  else{
-    wifiUdp.beginPacket(outIP, madPortValue);
-    msg.send(wifiUdp);
-    wifiUdp.endPacket();
-    wifiUdp.beginPacket(outIP, maxPortValue);
-    msg.send(wifiUdp);
-    wifiUdp.endPacket();
-    msg.empty();
-  }
-  delay(5);
-}
-
-// ====== test OSC send function ======
-void testSend(uint8_t index){
-  IPAddress outIP;
-  outIP.fromString(baseSendIP);
-  String address = baseOscParams[index].address;
-  float test = 0.5;
-  if(espUiOn){
-    outIP.fromString(ipAddressSend->getString());
-    address = oscParams[index].address->getString();
-    madPortValue = madPort->getInt();
-    maxPortValue = maxPort->getInt();
-  }
-  OSCMessage msg(address.c_str());
-  msg.add(test);
-  if(onEthernetBool){
-    ethUdp.beginPacket(outIP, madPortValue);
-    msg.send(ethUdp);
-    ethUdp.endPacket();
-    ethUdp.beginPacket(outIP, maxPortValue);
-    msg.send(ethUdp);
-    ethUdp.endPacket();
-    msg.empty();
-  }
-  else{
-    wifiUdp.beginPacket(outIP, madPortValue);
-    msg.send(wifiUdp);
-    wifiUdp.endPacket();
-    wifiUdp.beginPacket(outIP, maxPortValue);
-    msg.send(wifiUdp);
-    wifiUdp.endPacket();
-    msg.empty();
   }
 }
